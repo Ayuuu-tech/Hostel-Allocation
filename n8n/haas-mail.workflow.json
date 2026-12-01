@@ -1,0 +1,223 @@
+{
+  "name": "HAAS – email delivery",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "haas-mail",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "5b0b6a4e-1c1e-4d36-9a0a-000000000001",
+      "name": "HAAS backend",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 300],
+      "webhookId": "7f3c2d1a-haas-mail-0000-000000000001",
+      "credentials": {
+        "httpHeaderAuth": { "id": "haasWebhookSecret", "name": "HAAS webhook secret" }
+      },
+      "notes": "Header Auth credential: name X-HAAS-Secret, value = N8N_WEBHOOK_SECRET from the HAAS .env. Wrong or missing secret → n8n answers 403 itself."
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.body.event }}",
+                    "rightValue": "otp.",
+                    "operator": { "type": "string", "operation": "startsWith" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Code"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "id": "c2",
+                    "leftValue": "={{ $json.body.event }}",
+                    "rightValue": "account.locked",
+                    "operator": { "type": "string", "operation": "startsWith" }
+                  },
+                  {
+                    "id": "c3",
+                    "leftValue": "={{ $json.body.event }}",
+                    "rightValue": "password.changed",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "or"
+              },
+              "renameOutput": true,
+              "outputKey": "Security"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "id": "c4",
+                    "leftValue": "={{ $json.body.event }}",
+                    "rightValue": "account.unlocked",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Notice"
+            }
+          ]
+        },
+        "options": { "fallbackOutput": "extra" }
+      },
+      "id": "5b0b6a4e-1c1e-4d36-9a0a-000000000002",
+      "name": "Route by event",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            { "id": "a1", "name": "category", "value": "code", "type": "string" },
+            { "id": "a2", "name": "entityRef", "value": "={{ $execution.id }}", "type": "string" }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "5b0b6a4e-1c1e-4d36-9a0a-000000000003",
+      "name": "Code email",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [480, 140],
+      "notes": "A unique X-Entity-Ref-ID stops Gmail from threading every code into one conversation."
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [{ "id": "a3", "name": "category", "value": "security", "type": "string" }]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "5b0b6a4e-1c1e-4d36-9a0a-000000000004",
+      "name": "Security email",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [{ "id": "a4", "name": "category", "value": "notice", "type": "string" }]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "5b0b6a4e-1c1e-4d36-9a0a-000000000005",
+      "name": "Notice email",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [480, 460]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"sent\": false, \"error\": \"Unknown event\" }",
+        "options": { "responseCode": 400 }
+      },
+      "id": "5b0b6a4e-1c1e-4d36-9a0a-000000000006",
+      "name": "Unknown event",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [480, 620]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.resend.com/emails",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ from: $json.body.from, to: [$json.body.to], subject: $json.body.subject, html: $json.body.html, text: $json.body.text, tags: [{ name: 'event', value: $json.body.event.replace(/\\./g, '_') }, { name: 'category', value: $json.category }], headers: $json.entityRef ? { 'X-Entity-Ref-ID': $json.entityRef } : {} }) }}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "5b0b6a4e-1c1e-4d36-9a0a-000000000007",
+      "name": "Send via Resend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [740, 300],
+      "credentials": {
+        "httpHeaderAuth": { "id": "resendApiKey", "name": "Resend API" }
+      },
+      "onError": "continueErrorOutput",
+      "notes": "Header Auth credential: name Authorization, value Bearer re_… (your Resend API key)."
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { sent: true, id: $json.id } }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "5b0b6a4e-1c1e-4d36-9a0a-000000000008",
+      "name": "Sent",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [980, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"sent\": false, \"error\": \"Resend rejected the email\" }",
+        "options": { "responseCode": 502 }
+      },
+      "id": "5b0b6a4e-1c1e-4d36-9a0a-000000000009",
+      "name": "Failed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [980, 380],
+      "notes": "The backend retries once; after that, code emails fail with a clear message and notices are logged."
+    }
+  ],
+  "connections": {
+    "HAAS backend": { "main": [[{ "node": "Route by event", "type": "main", "index": 0 }]] },
+    "Route by event": {
+      "main": [
+        [{ "node": "Code email", "type": "main", "index": 0 }],
+        [{ "node": "Security email", "type": "main", "index": 0 }],
+        [{ "node": "Notice email", "type": "main", "index": 0 }],
+        [{ "node": "Unknown event", "type": "main", "index": 0 }]
+      ]
+    },
+    "Code email": { "main": [[{ "node": "Send via Resend", "type": "main", "index": 0 }]] },
+    "Security email": { "main": [[{ "node": "Send via Resend", "type": "main", "index": 0 }]] },
+    "Notice email": { "main": [[{ "node": "Send via Resend", "type": "main", "index": 0 }]] },
+    "Send via Resend": {
+      "main": [
+        [{ "node": "Sent", "type": "main", "index": 0 }],
+        [{ "node": "Failed", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "active": false
+}

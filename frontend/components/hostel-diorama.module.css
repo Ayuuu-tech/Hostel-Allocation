@@ -1,0 +1,272 @@
+/* A slowly turning model of the campus hostels, built from CSS 3D boxes.
+   Facades echo the real BMU towers: pale walls, window grid, one coloured balcony column. */
+
+.stage {
+  --wall: #f4f5f8;
+  --glass: #9fb0cc;
+  position: relative;
+  height: 440px;
+  perspective: 1600px;
+  perspective-origin: 50% 20%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.scale {
+  transform-style: preserve-3d;
+  /* Pointer tilt (set from the component), on top of the phone scale-down */
+  transform: scale(var(--s, 1)) rotateX(var(--tx, 0deg)) rotateY(var(--ty, 0deg));
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.plinth {
+  position: relative;
+  width: 380px;
+  height: 380px;
+  transform-style: preserve-3d;
+  transform: rotateX(60deg) rotateZ(-30deg);
+  animation: turn 70s linear infinite;
+  border-radius: 32px;
+  /* Lawns split by a cross of footpaths */
+  background:
+    linear-gradient(90deg, transparent calc(50% - 9px), #fbfaf7 calc(50% - 9px) calc(50% + 9px), transparent calc(50% + 9px)),
+    linear-gradient(0deg, transparent 47%, #fbfaf7 47% 53%, transparent 53%),
+    radial-gradient(circle at 30% 25%, #e3f2e4, #d7ebd9 70%);
+  box-shadow:
+    0 0 0 6px #fff,
+    0 0 0 7px var(--color-line);
+}
+
+/* Plinth edge, so the model reads as a solid block */
+.plinth::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 32px;
+  transform: translateZ(-14px);
+  background: #dcd6c9;
+  box-shadow: 0 30px 50px rgb(22 32 58 / 0.18);
+}
+
+.stage:hover .plinth,
+.stage:focus-within .plinth {
+  animation-play-state: paused;
+}
+
+@keyframes turn {
+  from {
+    transform: rotateX(60deg) rotateZ(-30deg);
+  }
+  to {
+    transform: rotateX(60deg) rotateZ(330deg);
+  }
+}
+
+.tower {
+  position: absolute;
+  transform-style: preserve-3d;
+  transform: translateZ(var(--lift, 0px));
+  transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dim: 0;
+}
+
+.tower[data-state='active'] {
+  --lift: 26px;
+}
+
+.tower[data-state='muted'] {
+  --dim: 0.55;
+}
+
+/* Ground shadow */
+.tower::before {
+  content: '';
+  position: absolute;
+  inset: 4px -6px -14px 6px;
+  border-radius: 6px;
+  background: rgb(22 32 58 / 0.22);
+  filter: blur(6px);
+  transform: translateZ(calc(1px - var(--lift, 0px)));
+}
+
+.face {
+  position: absolute;
+  backface-visibility: visible;
+  box-shadow: inset 0 0 0 999px rgb(var(--dim-rgb, 251 250 247) / var(--dim));
+  transition: box-shadow 0.3s;
+}
+
+.top {
+  inset: 0;
+  transform: translateZ(var(--h));
+  background: var(--accent);
+  border: 3px solid #fff;
+  border-radius: 3px;
+}
+
+.wide,
+.deep {
+  background:
+    linear-gradient(90deg, transparent 42%, var(--accent) 42% 58%, transparent 58%),
+    repeating-linear-gradient(90deg, var(--wall) 0 7px, transparent 7px 13px),
+    repeating-linear-gradient(0deg, var(--wall) 0 9px, transparent 9px 15px),
+    var(--glass);
+  height: var(--h);
+  transform-origin: top;
+}
+
+.wide {
+  width: 100%;
+}
+
+.deep {
+  /* Side faces are a little darker: light comes from the front */
+  width: var(--d);
+  transform-origin: top left;
+  background-blend-mode: normal;
+  filter: none;
+}
+
+.deep::after,
+.back::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgb(22 32 58 / 0.2);
+}
+
+.front {
+  top: 100%;
+  transform: rotateX(90deg);
+}
+
+.back {
+  top: 0;
+  transform: rotateX(90deg);
+}
+
+.left {
+  top: 0;
+  left: 0;
+  transform: rotateZ(90deg) rotateX(90deg);
+}
+
+.right {
+  top: 0;
+  left: 100%;
+  transform: rotateZ(90deg) rotateX(90deg);
+}
+
+@media (max-width: 640px) {
+  .stage {
+    height: 300px;
+  }
+  .stage {
+    --s: 0.64;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plinth {
+    animation: none;
+  }
+  .tower {
+    transition: none;
+  }
+}
+
+/* ---- Dusk: the model on the navy hero. Windows light up and twinkle, roofs glow. ---- */
+
+.night {
+  --wall: #2b3756;
+  --glass: #141c33;
+  --dim-rgb: 22 32 58;
+  height: 540px;
+}
+
+/* Room above the plinth for the tallest towers */
+.night .plinth {
+  margin-top: 130px;
+}
+
+.night .plinth {
+  background:
+    linear-gradient(90deg, transparent calc(50% - 9px), #3a4769 calc(50% - 9px) calc(50% + 9px), transparent calc(50% + 9px)),
+    linear-gradient(0deg, transparent 47%, #3a4769 47% 53%, transparent 53%),
+    radial-gradient(circle at 30% 25%, #1f4a43, #183a36 70%);
+  box-shadow:
+    0 0 0 6px rgb(255 255 255 / 0.08),
+    0 0 60px rgb(0 196 255 / 0.18);
+}
+
+.night .plinth::after {
+  background: #0d1426;
+  box-shadow: 0 50px 90px rgb(0 0 0 / 0.45);
+}
+
+.night .tower::before {
+  background: rgb(0 0 0 / 0.45);
+}
+
+.night .top {
+  border-color: rgb(255 255 255 / 0.85);
+  box-shadow:
+    inset 0 0 0 999px rgb(var(--dim-rgb) / var(--dim)),
+    0 0 26px var(--accent);
+}
+
+/* Lit windows: an amber layer masked to every window, then thinned to a sparse pattern
+   (every 3rd column, 2 rows in 3) that differs per tower via --lit. */
+.night .wide::before,
+.night .deep::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #ffcf6e;
+  -webkit-mask-image:
+    repeating-linear-gradient(90deg, transparent 0 7px, #000 7px 13px),
+    repeating-linear-gradient(0deg, transparent 0 9px, #000 9px 15px),
+    repeating-linear-gradient(90deg, #000 0 13px, transparent 13px 39px),
+    repeating-linear-gradient(0deg, #000 0 30px, transparent 30px 45px);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    repeating-linear-gradient(90deg, transparent 0 7px, #000 7px 13px),
+    repeating-linear-gradient(0deg, transparent 0 9px, #000 9px 15px),
+    repeating-linear-gradient(90deg, #000 0 13px, transparent 13px 39px),
+    repeating-linear-gradient(0deg, #000 0 30px, transparent 30px 45px);
+  mask-composite: intersect;
+  mask-position: 0 0, 0 0, var(--lit, 0px) 0, 0 var(--lit, 0px);
+  -webkit-mask-position: 0 0, 0 0, var(--lit, 0px) 0, 0 var(--lit, 0px);
+  filter: drop-shadow(0 0 3px #ffb300);
+  animation: twinkle var(--twinkle, 5s) ease-in-out infinite alternate;
+}
+
+@keyframes twinkle {
+  0%,
+  40% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0.45;
+  }
+}
+
+@media (max-width: 640px) {
+  .night {
+    height: 340px;
+  }
+  .night .plinth {
+    margin-top: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .night .wide::before,
+  .night .deep::before {
+    animation: none;
+  }
+  .scale {
+    transition: none;
+  }
+}

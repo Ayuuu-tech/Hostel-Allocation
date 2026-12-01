@@ -1,0 +1,167 @@
+@import "tailwindcss";
+
+/* HAAS theme — every accent colour is sampled from the BML Munjal University logo. */
+@theme {
+  /* Apple's San Francisco where the device has it (Mac, iPhone), Inter everywhere else */
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  /* Logo palette */
+  --color-bmu-amber: #ffb300;
+  --color-bmu-orange: #ff5900;
+  --color-bmu-flame: #ff2c00;
+  --color-bmu-plum: #804775;
+  --color-bmu-blue: #3d67b1;
+  --color-bmu-sky: #00c4ff;
+  --color-bmu-teal: #00aa8d;
+  --color-bmu-mint: #40c98b;
+  --color-bmu-olive: #869515;
+  --color-bmu-bark: #40180c;
+
+  /* Surfaces & text — bright and light, with a deep navy band to carry the white logo */
+  --color-canvas: #f5f5f7;
+  --color-surface: #ffffff;
+  --color-line: #e2e2e7;
+  --color-ink: #1d1d1f;
+  --color-ink-soft: #6e6e73;
+  --color-band: #16203a;
+
+  /* Semantic */
+  --color-primary: #3d67b1;
+  --color-primary-hover: #2f5296;
+  --color-success: #00896f;
+  --color-warning: #c77700;
+  --color-danger: #d42400;
+}
+
+@layer base {
+  body {
+    @apply bg-canvas text-ink antialiased;
+    font-feature-settings: 'ss01', 'cv11';
+    text-rendering: optimizeLegibility;
+  }
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.022em;
+  }
+  ::selection {
+    background: rgb(61 103 177 / 0.2);
+  }
+}
+
+/* The logo's colours in the order they sit around the circle. */
+.spectrum {
+  background: linear-gradient(
+    90deg,
+    var(--color-bmu-amber),
+    var(--color-bmu-orange),
+    var(--color-bmu-flame),
+    var(--color-bmu-plum),
+    var(--color-bmu-blue),
+    var(--color-bmu-sky),
+    var(--color-bmu-teal),
+    var(--color-bmu-mint),
+    var(--color-bmu-olive)
+  );
+}
+
+/* Landing page: the preview cards drift gently over the 3D model. */
+@theme {
+  --animate-float: float 7s ease-in-out infinite;
+  @keyframes float {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-10px);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float {
+    animation: none;
+  }
+}
+
+/* Window grid on a coloured block (landing hostel cards): white squares, like lit windows. */
+.facade {
+  background: #fff;
+  -webkit-mask-image:
+    repeating-linear-gradient(90deg, transparent 0 10px, #000 10px 18px),
+    repeating-linear-gradient(0deg, transparent 0 10px, #000 10px 18px);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    repeating-linear-gradient(90deg, transparent 0 10px, #000 10px 18px),
+    repeating-linear-gradient(0deg, transparent 0 10px, #000 10px 18px);
+  mask-composite: intersect;
+}
+
+/* The Apple-style card surface, for components that build their own cards (same look as CARD). */
+@utility surface-card {
+  border-radius: 1.25rem;
+  border: 1px solid rgb(0 0 0 / 0.05);
+  background: var(--color-surface);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.03),
+    0 10px 28px -16px rgb(0 0 0 / 0.14);
+}
+
+/* Colour accent for a card: a short tab at the top edge, in the card's border-t-* colour,
+   instead of a full coloured top border (which bends awkwardly around large corners). */
+@utility accent-top {
+  position: relative;
+  border-top-width: 0 !important;
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 1.75rem;
+    width: 2.5rem;
+    border-top: 4px solid;
+    border-top-color: inherit;
+    border-radius: 0 0 4px 4px;
+  }
+}
+
+/* Alert sheets (components/dialog.tsx): a quick spring in, or a slide up on phones. */
+@theme {
+  --animate-pop: pop 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  --animate-sheet: sheet 0.28s cubic-bezier(0.2, 0.9, 0.3, 1);
+  @keyframes pop {
+    from {
+      opacity: 0;
+      transform: scale(0.92);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+  @keyframes sheet {
+    from {
+      transform: translateY(100%);
+    }
+    to {
+      transform: translateY(0);
+    }
+  }
+}
+
+dialog::backdrop {
+  animation: backdrop-in 0.2s ease-out;
+}
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-pop,
+  .animate-sheet,
+  dialog::backdrop {
+    animation: none;
+  }
+}

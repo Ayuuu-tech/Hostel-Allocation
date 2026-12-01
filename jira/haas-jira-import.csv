@@ -1,0 +1,85 @@
+Issue Id,Parent Id,Issue Type,Summary,Description,Status,Labels,Story Points
+1,,Epic,Phase 1 – Project scaffold & seed data,"Monorepo (Next.js frontend, NestJS backend, shared types), PostgreSQL via Prisma, seed data for 8 BMU hostels and 204 rooms.",Done,phase-1,
+2,1,Story,"Set up monorepo: frontend, backend, shared packages","npm workspaces; Next.js 16, NestJS 11, Prisma 6.",Done,phase-1,3
+3,1,Story,Database schema and migrations,"Users, hostels, rooms, allocations, swaps, windows, audit log.",Done,phase-1,5
+4,1,Story,"Seed 8 hostels, 204 rooms, admin and wardens",Idempotent seed; staff emails configurable from .env.,Done,phase-1,3
+5,1,Story,Local database without Docker,scripts/local-db.sh runs Postgres on port 5433.,Done,phase-1,2
+6,,Epic,Phase 2 – Authentication & role-based access,"JWT access tokens, rotating refresh cookies, roles (student, warden, admin).",Done,phase-2,
+7,6,Story,"Login, refresh and logout with rotating refresh tokens",Refresh token in httpOnly cookie; reuse revokes the whole session.,Done,phase-2,5
+8,6,Story,"Role-based access: student, warden, admin",Global guard; every route protected unless marked public.,Done,phase-2,3
+9,6,Story,Rate limiting on login and sign-up,Per account and per IP limits.,Done,phase-2,2
+10,6,Story,"Admin can activate, suspend and deactivate accounts",Every change audited; suspending signs the user out.,Done,phase-2,3
+11,,Epic,"Phase 3 – Registration, eligibility & gender rules",Three-step registration and hostel eligibility.,Done,phase-3,
+12,11,Story,"3-step student registration (personal, academic, anti-ragging consent)",,Done,phase-3,5
+13,11,Story,"Hostel eligibility rules (year, stream)",Students only see hostels they can live in.,Done,phase-3,3
+14,11,Story,Gender-segregated hostel access (403 for the other gender),"Enforced in the API, not just hidden in the UI.",Done,phase-3,3
+15,,Epic,Phase 4 – Warden module,Tools for wardens to run their hostels.,Done,phase-4,
+16,15,Story,"Rooms: add, edit, delete, maintenance",,Done,phase-4,5
+17,15,Story,Eligibility rules per hostel,,Done,phase-4,3
+18,15,Story,"Allocation windows: schedule, open, close",Opens and closes automatically on schedule.,Done,phase-4,5
+19,15,Story,Occupancy view and vacate a student,,Done,phase-4,3
+20,,Epic,Phase 5 – Live room selection,Students pick a bed while the window is open; no double booking.,Done,phase-5,
+21,20,Story,Room map with live availability (Socket.io),Every open screen updates when a bed is taken.,Done,phase-5,5
+22,20,Story,Concurrency-safe booking (row locks),Load test: 40 students on one triple room → exactly 3 succeed.,Done,phase-5,8
+23,20,Story,"Room details card with ""View in 360°"" and ""Confirm bed""",Tapping a room opens details; the 3D view only opens when asked.,Done,phase-5,3
+24,,Epic,"Phase 6 – Room swaps, overrides & audit log",Room changes approved by wardens/admins; tamper-proof audit log.,Done,phase-6,
+25,24,Story,Students request a move or an exchange,,Done,phase-6,5
+26,24,Story,Warden/admin approve or reject swaps,Wardens decide swaps within their own hostels.,Done,phase-6,5
+27,24,Story,Append-only audit log,Database trigger blocks edits and deletes.,Done,phase-6,3
+28,24,Story,Audit log page as a readable timeline,"Grouped by day, plain-English entries, before → after details.",Done,phase-6,3
+29,,Epic,Phase 7 – Preference-based fallback allocation,For students who miss live selection.,Done,phase-7,
+30,29,Story,Students rank hostels as preferences,,Done,phase-7,3
+31,29,Story,"Allocation run: preview and run (first come, first served)",,Done,phase-7,8
+32,29,Story,Explain the empty state on the Runs page,"""Nothing to run yet"" panel with the 3 steps.",Done,phase-7,1
+33,,Epic,Phase 8 – 360° tours & complaints,Virtual tours and the complaints workflow.,Done,phase-8,
+34,33,Story,BMU official virtual tour embedded,EasyTourz tour + Google Street View rooms.,Done,phase-8,3
+35,33,Story,Wardens upload or link 360° tours,,Done,phase-8,5
+36,33,Story,"Complaints with photo, replies and status",,Done,phase-8,5
+37,,Epic,"Phase 9 – Dashboards, analytics & installable app",Role dashboards and a PWA.,Done,phase-9,
+38,37,Story,"Dashboards for students, wardens and admins",,Done,phase-9,5
+39,37,Story,"Analytics: occupancy, complaints, swaps",,Done,phase-9,3
+40,37,Story,Installable app with offline page (PWA),,Done,phase-9,3
+41,,Epic,Phase 10 – Email delivery (Resend + n8n),Backend email service with log / Resend / n8n drivers.,Done,phase-10,
+42,41,Story,Email service with Resend and n8n drivers,"Sender noreply@ayushmaanyadav.me, automatic fallback sender.",Done,phase-10,5
+43,41,Story,n8n workflow file for email routing,n8n/haas-mail.workflow.json,Done,phase-10,3
+44,,Epic,Phase 11–13 – Email OTP for sign-up and login,6-digit emailed codes.,Done,phase-11-13,
+45,44,Story,"OTP engine: 10-minute codes, 5 tries, resend with 60 s cooldown",Only a hash of each code is stored.,Done,phase-11-13,5
+46,44,Story,Sign-up verified by emailed code,,Done,phase-11-13,3
+47,44,Story,"Login: password, then emailed code",,Done,phase-11-13,3
+48,,Epic,Phase 14 – Forgot password,,Done,phase-14,
+49,48,Story,Reset password with emailed code; sign out everywhere,Same answer for unknown emails.,Done,phase-14,3
+50,,Epic,Phase 15 – Account lockout,,Done,phase-15,
+51,50,Story,Lock account after 5 wrong passwords,Student and admin are emailed.,Done,phase-15,3
+52,50,Story,Admin unlock (Users page) and CLI unlock,,Done,phase-15,2
+53,,Epic,Phase 16 – Hardening,,Done,phase-16,
+54,53,Story,Security headers and Content-Security-Policy,,Done,phase-16,3
+55,53,Story,Allow devices on the same Wi-Fi in development,Open http://<laptop-ip>:3000 from a phone.,Done,phase-16,2
+56,,Epic,UI – Apple-style design across the site,"Consistent, responsive design on every page.",Done,ui,
+57,56,Story,Landing page with 3D hostel model at dusk,,Done,ui,5
+58,56,Story,"Apple-style design system (fonts, pills, cards, tabs)",Checked on 20 pages at 1440/1280/1024/768/390 px.,Done,ui,5
+59,56,Story,Apple-style popups replacing browser confirm/prompt,,Done,ui,3
+60,56,Story,Show/hide password eye on password fields,,Done,ui,1
+61,,Bug,Clicking a room opened the 3D view instead of room details,Found during testing and fixed.,Done,bug,1
+62,,Bug,Broken thumbnail for the BMU tour in the warden 360° tab,Found during testing and fixed.,Done,bug,1
+63,,Bug,Backend kept running old code (stale process held port 4000),Found during testing and fixed.,Done,bug,1
+64,,Bug,Database would not start: unquoted values in .env,Found during testing and fixed.,Done,bug,1
+65,,Bug,Login codes only reached the Resend account owner (domain not set),Found during testing and fixed.,Done,bug,1
+66,,Task,Import the n8n workflow and test it end to end,n8n needs Node 22; or use n8n Cloud.,To Do,next,3
+67,,Task,Change default staff passwords before the demo,Admin@12345 / Warden@12345,To Do,next,1
+68,,Task,Delete old Resend key and rotate the current one,Both were shared in chat.,To Do,next,1
+69,,Task,Run the full demo script end to end,Sign-up → room selection → swap → complaint → preferences run.,To Do,next,2
+70,,Task,Public link for remote demo (Cloudflare tunnel) or deploy,,To Do,next,3
+71,,Task,Final test-case documents review,Check each member's document matches the app.,To Do,next,1
+72,,Epic,Phase 17 – Bulk allocation from CSV,"Wardens upload a CSV; preview, groups, undo, create missing accounts.",Done,phase-17,
+73,72,Story,CSV parser and bulk planner,,Done,phase-17,5
+74,72,Story,Preview and upload with room locks,,Done,phase-17,8
+75,72,Story,Undo an upload,,Done,phase-17,3
+76,72,Story,Create missing accounts with invite email,,Done,phase-17,5
+77,72,Story,Bulk allocate page,,Done,phase-17,5
+78,,Epic,Phase 18 – Roommate matching,"Lifestyle questionnaire, match scores, find a roommate, group booking, auto-matching, harmony.",Done,phase-18,
+79,78,Story,Lifestyle questionnaire and match score,,Done,phase-18,5
+80,78,Story,Match % on the room map,,Done,phase-18,3
+81,78,Story,"Find a roommate: suggestions, requests, groups",,Done,phase-18,8
+82,78,Story,Book a room together as a group,,Done,phase-18,5
+83,78,Story,Auto-matching in bulk upload and allocation runs,,Done,phase-18,5
+84,78,Story,Warden harmony view and roommate feedback,,Done,phase-18,3

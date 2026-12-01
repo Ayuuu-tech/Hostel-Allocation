@@ -1,0 +1,648 @@
+// HAAS — Hostel Allocation Automated System
+// Extra DB-level guarantees that Prisma can't express (CHECK constraints, partial
+// unique indexes) live in the hand-edited SQL of the init migration.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------- enums
+
+enum Role {
+  student
+  warden
+  admin
+}
+
+enum Gender {
+  male
+  female
+}
+
+enum RoommateRequestStatus {
+  pending
+  accepted
+  declined
+  cancelled
+}
+
+enum OtpPurpose {
+  signup
+  login
+  reset
+}
+
+enum UserStatus {
+  pending_verification
+  active
+  suspended
+  deactivated
+}
+
+enum RoomType {
+  single
+  double
+  triple
+}
+
+enum RoomStatus {
+  available
+  partial
+  full
+  maintenance
+}
+
+enum AllocationStatus {
+  active
+  vacated
+  swapped_out
+}
+
+enum SwapStatus {
+  pending
+  approved
+  applied
+  rejected
+  cancelled
+}
+
+enum WindowStatus {
+  scheduled
+  open
+  closed
+}
+
+enum PreferenceOutcome {
+  allocated
+  no_capacity
+  not_eligible
+  already_allocated
+  inactive
+  withdrawn
+}
+
+enum RunStatus {
+  running
+  completed
+  failed
+}
+
+enum ComplaintStatus {
+  open
+  in_progress
+  resolved
+  reopened
+  closed
+}
+
+// ---------------------------------------------------------------- identity
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  name         String
+  email        String     @unique
+  passwordHash String
+  role         Role
+  gender       Gender?    // required for students (enforced in the API); optional for staff
+  status       UserStatus @default(pending_verification)
+  /// Set when the emailed sign-up code is entered. No session is issued before that.
+  emailVerifiedAt DateTime?
+  /// Wrong passwords in a row; reset by a correct one. Reaching the limit sets lockedAt.
+  failedLoginCount Int       @default(0)
+  /// Locked accounts can't sign in until an admin unlocks them.
+  lockedAt         DateTime?
+  phone            String?
+  /// Authenticator app (TOTP): AES-GCM encrypted secret. Enabled once the first code is confirmed.
+  totpSecret       String?
+  totpEnabledAt    DateTime?
+  /// Last 30-second step a TOTP code was accepted for, so a code can't be replayed.
+  totpLastStep     Int?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  studentProfile StudentProfile?
+  wardenProfile  WardenProfile?
+  refreshTokens  RefreshToken[]
+  otpChallenges  OtpChallenge[]
+  trustedDevices TrustedDevice[]
+  noticesWritten Notice[]
+  noticeReads    NoticeRead[]
+  leaveRequests  LeaveRequest[] @relation("LeaveStudent")
+  leaveDecisions LeaveRequest[] @relation("LeaveDecider")
+
+  allocations         Allocation[]
+  preferences         Preference[]
+  swapRequestsRaised  SwapRequest[]     @relation("SwapRequester")
+  swapRequestsTargets SwapRequest[]     @relation("SwapTargetStudent")
+  swapRequestsHandled SwapRequest[]     @relation("SwapAdmin")
+  complaints          ComplaintTicket[]
+  eligibilityRules    EligibilityRule[]
+  auditLogs           AuditLog[]
+  allocationRuns      AllocationRun[]   @relation("RunTrigger")
+  complaintUpdates    ComplaintUpdate[] @relation("ComplaintAuthor")
+  batchesCreated      AllocationBatch[] @relation("BatchCreator")
+  batchesUndone       AllocationBatch[] @relation("BatchUndoer")
+  lifestyleProfile    LifestyleProfile?
+  roommateGroup       RoommateGroupMember?
+  roommateRequestsOut RoommateRequest[]  @relation("RoommateRequestsSent")
+  roommateRequestsIn  RoommateRequest[]  @relation("RoommateRequestsReceived")
+  roommateFeedback    RoommateFeedback[]
+
+  @@index([role, status])
+  @@map("users")
+}
+
+/// One emailed 6-digit code. Only an HMAC of the code is stored; a challenge works once.
+model OtpChallenge {
+  id         String     @id @default(uuid()) @db.Uuid
+  userId     String     @db.Uuid
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose    OtpPurpose
+  codeHash   String
+  expiresAt  DateTime
+  attempts   Int        @default(0)
+  sendCount  Int        @default(1)
+  lastSentAt DateTime   @default(now())
+  consumedAt DateTime?
+  createdAt  DateTime   @default(now())
+
+  @@index([userId, purpose])
+  @@map("otp_challenges")
+}
+
+model StudentProfile {
+  userId           String    @id @db.Uuid
+  rollNo           String    @unique
+  batch            String    // e.g. "2024-2028"
+  year             Int       // 1..5
+  stream           String    // e.g. "B.Tech CSE"
+  category         String?
+  antiRaggingAck   Boolean   @default(false)
+  antiRaggingAckAt DateTime?
+  guardianName     String?
+  guardianPhone    String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("student_profiles")
+}
+
+model WardenProfile {
+  userId            String   @id @db.Uuid
+  assignedHostelIds String[] @db.Uuid
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("warden_profiles")
+}
+
+/// Hashed, rotating refresh tokens (Phase 2). Reuse of a revoked token revokes the whole family.
+model RefreshToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  tokenHash  String    @unique
+  familyId   String    @db.Uuid
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  /// Where this session is signed in, shown on the Account page.
+  userAgent  String?
+  ip         String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+// ---------------------------------------------------------------- hostels & rooms
+
+model Hostel {
+  id            String   @id @default(uuid()) @db.Uuid
+  name          String
+  code          String   @unique
+  gender        Gender
+  totalCapacity Int      @default(0)
+  tourAssetUrl  String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  rooms            Room[]
+  eligibilityRules EligibilityRule[]
+  allocations      Allocation[]
+  windows          AllocationWindow[]
+  complaints       ComplaintTicket[]
+  notices          Notice[]
+  leaveRequests    LeaveRequest[]
+
+  @@index([gender])
+  @@map("hostels")
+}
+
+model Room {
+  id               String     @id @default(uuid()) @db.Uuid
+  hostelId         String     @db.Uuid
+  floor            Int
+  roomNumber       String
+  type             RoomType
+  capacity         Int
+  currentOccupancy Int        @default(0)
+  status           RoomStatus @default(available)
+  tourAssetUrl     String?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  hostel             Hostel        @relation(fields: [hostelId], references: [id], onDelete: Restrict)
+  allocations        Allocation[]
+  swapRequestsFrom   SwapRequest[] @relation("SwapRequesterRoom")
+  swapRequestsTarget SwapRequest[] @relation("SwapTargetRoom")
+
+  @@unique([hostelId, roomNumber])
+  @@index([hostelId, status])
+  @@map("rooms")
+}
+
+/// A hostel with no rules is open to every student of its gender.
+/// With rules, a student must match at least one; a null field matches anything.
+model EligibilityRule {
+  id          String   @id @default(uuid()) @db.Uuid
+  hostelId    String   @db.Uuid
+  stream      String?
+  year        Int?
+  batch       String?
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now())
+
+  hostel    Hostel @relation(fields: [hostelId], references: [id], onDelete: Cascade)
+  createdBy User   @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([hostelId])
+  @@map("eligibility_rules")
+}
+
+// ---------------------------------------------------------------- allocation
+
+/// One ACTIVE allocation per student is enforced by a partial unique index (see migration).
+model Allocation {
+  id          String           @id @default(uuid()) @db.Uuid
+  studentId   String           @db.Uuid
+  roomId      String           @db.Uuid
+  hostelId    String           @db.Uuid
+  status      AllocationStatus @default(active)
+  allocatedAt DateTime         @default(now())
+  vacatedAt   DateTime?
+  /// Set when the allocation came from a warden's CSV upload, so the batch can be undone.
+  batchId     String?          @db.Uuid
+
+  student  User               @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  batch    AllocationBatch?   @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  feedback RoommateFeedback[]
+  room    Room   @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  hostel  Hostel @relation(fields: [hostelId], references: [id], onDelete: Restrict)
+
+  @@index([roomId, status])
+  @@index([hostelId, status])
+  @@index([studentId])
+  @@index([batchId])
+  @@map("allocations")
+}
+
+/// One CSV upload by a warden or admin: who, when, what happened to each row, and whether it was undone.
+model AllocationBatch {
+  id          String    @id @default(uuid()) @db.Uuid
+  createdById String    @db.Uuid
+  createdBy   User      @relation("BatchCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  fileName    String?
+  total       Int
+  allocated   Int
+  errors      Int
+  newAccounts Int       @default(0)
+  /// BulkRowResult[] — the per-row report shown on screen and offered as a CSV download.
+  rows        Json
+  createdAt   DateTime  @default(now())
+  undoneAt    DateTime?
+  undoneById  String?   @db.Uuid
+  undoneBy    User?     @relation("BatchUndoer", fields: [undoneById], references: [id], onDelete: SetNull)
+
+  allocations Allocation[]
+
+  @@index([createdById, createdAt])
+  @@map("allocation_batches")
+}
+
+/// One unprocessed preference per student (partial unique index, see migration).
+model Preference {
+  id              String             @id @default(uuid()) @db.Uuid
+  studentId       String             @db.Uuid
+  rankedHostelIds String[]           @db.Uuid
+  submittedAt     DateTime           @default(now())
+  processed       Boolean            @default(false)
+  processedAt     DateTime?
+  outcome         PreferenceOutcome?
+  allocationId    String?            @db.Uuid
+  runId           String?            @db.Uuid
+
+  student User           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  run     AllocationRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
+
+  @@index([processed, submittedAt])
+  @@index([studentId])
+  @@map("preferences")
+}
+
+/// A batch allocation of pending preferences. At most one runs at a time (partial unique index).
+model AllocationRun {
+  id            String    @id @default(uuid()) @db.Uuid
+  triggeredById String?   @db.Uuid
+  status        RunStatus @default(running)
+  startedAt     DateTime  @default(now())
+  finishedAt    DateTime?
+  considered    Int       @default(0)
+  allocated     Int       @default(0)
+  unallocated   Int       @default(0)
+  skipped       Int       @default(0)
+  error         String?
+
+  triggeredBy User?        @relation("RunTrigger", fields: [triggeredById], references: [id], onDelete: SetNull)
+  preferences Preference[]
+
+  @@index([startedAt])
+  @@map("allocation_runs")
+}
+
+model SwapRequest {
+  id              String     @id @default(uuid()) @db.Uuid
+  requesterId     String     @db.Uuid
+  requesterRoomId String     @db.Uuid
+  targetRoomId    String?    @db.Uuid
+  targetStudentId String?    @db.Uuid
+  reason          String
+  status          SwapStatus @default(pending)
+  adminId         String?    @db.Uuid
+  adminRemarks    String?
+  createdAt       DateTime   @default(now())
+  resolvedAt      DateTime?
+
+  requester     User  @relation("SwapRequester", fields: [requesterId], references: [id], onDelete: Restrict)
+  requesterRoom Room  @relation("SwapRequesterRoom", fields: [requesterRoomId], references: [id], onDelete: Restrict)
+  targetRoom    Room? @relation("SwapTargetRoom", fields: [targetRoomId], references: [id], onDelete: Restrict)
+  targetStudent User? @relation("SwapTargetStudent", fields: [targetStudentId], references: [id], onDelete: Restrict)
+  admin         User? @relation("SwapAdmin", fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([requesterId])
+  @@map("swap_requests")
+}
+
+model AllocationWindow {
+  id        String       @id @default(uuid()) @db.Uuid
+  hostelId  String       @db.Uuid
+  status    WindowStatus @default(scheduled)
+  startAt   DateTime
+  endAt     DateTime
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  hostel Hostel @relation(fields: [hostelId], references: [id], onDelete: Cascade)
+
+  @@index([hostelId, status])
+  @@map("allocation_windows")
+}
+
+// ---------------------------------------------------------------- complaints & audit
+
+model ComplaintTicket {
+  id          String          @id @default(uuid()) @db.Uuid
+  studentId   String          @db.Uuid
+  hostelId    String          @db.Uuid
+  category    String
+  subject     String
+  description String
+  photoUrl    String?
+  status      ComplaintStatus @default(open)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  student User              @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  hostel  Hostel            @relation(fields: [hostelId], references: [id], onDelete: Restrict)
+  updates ComplaintUpdate[]
+
+  @@index([hostelId, status])
+  @@index([studentId])
+  @@map("complaint_tickets")
+}
+
+/// The ticket's thread: replies and status changes, in order.
+model ComplaintUpdate {
+  id         String           @id @default(uuid()) @db.Uuid
+  ticketId   String           @db.Uuid
+  authorId   String           @db.Uuid
+  message    String?
+  fromStatus ComplaintStatus?
+  toStatus   ComplaintStatus?
+  createdAt  DateTime         @default(now())
+
+  ticket ComplaintTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author User            @relation("ComplaintAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([ticketId, createdAt])
+  @@map("complaint_updates")
+}
+
+/// Append-only. actorId is null for system actions (e.g. the preference batch job).
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorId     String?  @db.Uuid
+  action      String
+  entityType  String
+  entityId    String
+  beforeState Json?
+  afterState  Json?
+  createdAt   DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([actorId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+/// A student's answers to the lifestyle questionnaire (see LIFESTYLE_QUESTIONS in @haas/shared).
+/// Only the student sees their answers; everyone else sees match scores.
+model LifestyleProfile {
+  userId       String   @id @db.Uuid
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answers      Json
+  dealbreakers String[]
+  languages    String[]
+  discoverable Boolean  @default(true)
+  updatedAt    DateTime @updatedAt
+
+  @@map("lifestyle_profiles")
+}
+
+/// Students who agreed to room together (up to 3: a triple room).
+model RoommateGroup {
+  id        String                @id @default(uuid()) @db.Uuid
+  createdAt DateTime              @default(now())
+  members   RoommateGroupMember[]
+
+  @@map("roommate_groups")
+}
+
+model RoommateGroupMember {
+  userId   String        @id @db.Uuid
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  groupId  String        @db.Uuid
+  group    RoommateGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  joinedAt DateTime      @default(now())
+
+  @@index([groupId])
+  @@map("roommate_group_members")
+}
+
+model RoommateRequest {
+  id          String                @id @default(uuid()) @db.Uuid
+  fromId      String                @db.Uuid
+  from        User                  @relation("RoommateRequestsSent", fields: [fromId], references: [id], onDelete: Cascade)
+  toId        String                @db.Uuid
+  to          User                  @relation("RoommateRequestsReceived", fields: [toId], references: [id], onDelete: Cascade)
+  status      RoommateRequestStatus @default(pending)
+  createdAt   DateTime              @default(now())
+  respondedAt DateTime?
+
+  @@index([toId, status])
+  @@index([fromId, status])
+  @@map("roommate_requests")
+}
+
+/// "How is living with your roommates?" — asked once per allocation after a few weeks.
+model RoommateFeedback {
+  id           String     @id @default(uuid()) @db.Uuid
+  userId       String     @db.Uuid
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  allocationId String     @db.Uuid
+  allocation   Allocation @relation(fields: [allocationId], references: [id], onDelete: Cascade)
+  rating       Int
+  comment      String?
+  createdAt    DateTime   @default(now())
+
+  @@unique([userId, allocationId])
+  @@map("roommate_feedback")
+}
+
+// ---------------------------------------------------------------- sign-in extras
+
+/// A browser that entered a login code and asked to be remembered. Only a hash of the cookie is stored.
+model TrustedDevice {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  tokenHash  String   @unique
+  label      String
+  createdAt  DateTime @default(now())
+  lastUsedAt DateTime @default(now())
+  expiresAt  DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("trusted_devices")
+}
+
+/// Switches an admin can flip while the app is running (e.g. login codes on/off).
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+
+  @@map("app_settings")
+}
+
+// ---------------------------------------------------------------- notices
+
+/// A notice from the hostel office. hostelId null = every hostel.
+model Notice {
+  id        String    @id @default(uuid()) @db.Uuid
+  hostelId  String?   @db.Uuid
+  authorId  String    @db.Uuid
+  title     String
+  body      String
+  pinned    Boolean   @default(false)
+  urgent    Boolean   @default(false)
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  hostel Hostel?      @relation(fields: [hostelId], references: [id], onDelete: Cascade)
+  author User         @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  reads  NoticeRead[]
+
+  @@index([hostelId, createdAt])
+  @@map("notices")
+}
+
+model NoticeRead {
+  noticeId String   @db.Uuid
+  userId   String   @db.Uuid
+  readAt   DateTime @default(now())
+
+  notice Notice @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([noticeId, userId])
+  @@map("notice_reads")
+}
+
+// ---------------------------------------------------------------- leave / gate pass
+
+enum LeaveType {
+  day_out
+  night_out
+  home
+}
+
+enum LeaveStatus {
+  pending
+  approved
+  rejected
+  cancelled
+  out
+  returned
+}
+
+/// A student's request to leave the hostel. Approved requests become a gate pass with a short code.
+model LeaveRequest {
+  id           String      @id @default(uuid()) @db.Uuid
+  studentId    String      @db.Uuid
+  hostelId     String      @db.Uuid
+  type         LeaveType
+  destination  String
+  reason       String
+  contactPhone String
+  fromAt       DateTime
+  toAt         DateTime
+  status       LeaveStatus @default(pending)
+  passCode     String      @unique
+  decidedById  String?     @db.Uuid
+  decidedAt    DateTime?
+  remarks      String?
+  checkedOutAt DateTime?
+  checkedInAt  DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  student   User   @relation("LeaveStudent", fields: [studentId], references: [id], onDelete: Restrict)
+  hostel    Hostel @relation(fields: [hostelId], references: [id], onDelete: Restrict)
+  decidedBy User?  @relation("LeaveDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([hostelId, status])
+  @@index([studentId, createdAt])
+  @@map("leave_requests")
+}
